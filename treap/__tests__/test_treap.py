@@ -6,7 +6,7 @@ import random
 import struct
 import unittest
 from threading import Thread, Lock
-from treap import Treap, Item, Node
+from treap import GoTreap as Treap, Item, GoNode as Node
 
 
 class TestTreap(unittest.TestCase):

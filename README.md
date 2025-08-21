@@ -34,92 +34,106 @@ make install
 
 ## Usage
 
+The package provides a Pythonic API that works with any comparable type:
+
 ### Basic Operations
 
 ```python
-from treap import Treap, Item
+from treap import Treap, treap
 
 # Create a new treap
 t = Treap()
 
-# Insert/update items
-t = t.upsert_random(Item(b"key1", b"value1"))
-t = t.upsert_random(Item(b"key2", b"value2"))
+# Add items
+t = t.set("apple", 1)
+t = t.set("banana", 2)
+t = t.set("cherry", 3)
 
-# Get an item
-item = t.get(Item(b"key1"))
-if item:
-    print(f"Found: {item.value}")
+# Get items (dict-like access)
+print(t["apple"])  # 1
+print(t.get("date", 0))  # 0 (default)
 
-# Delete an item
-t = t.delete(Item(b"key1"))
+# Check membership
+if "banana" in t:
+    print("Found banana!")
 
-# Get min/max items
-min_item = t.min()
-max_item = t.max()
+# Delete items
+t = t.delete("apple")
+
+# Get min/max
+print(t.min_key())  # "banana"
+print(t.max_key())  # "cherry"
+```
+
+### Creation Methods
+
+```python
+# From dict
+t = Treap.from_dict({"x": 10, "y": 20, "z": 30})
+
+# From pairs
+t = Treap.from_pairs([(1, "one"), (2, "two"), (3, "three")])
+
+# Convenience function
+t = treap((1, "a"), (2, "b"), (3, "c"))
+t = treap(x=10, y=20, z=30)
 ```
 
 ### Set Operations
 
 ```python
-# Create two treaps
-t1 = Treap()
-t1 = t1.upsert_random(Item(b"a", b"1"))
-t1 = t1.upsert_random(Item(b"b", b"2"))
+t1 = treap((1, "a"), (2, "b"), (3, "c"))
+t2 = treap((2, "B"), (3, "C"), (4, "D"))
 
-t2 = Treap()
-t2 = t2.upsert_random(Item(b"b", b"3"))
-t2 = t2.upsert_random(Item(b"c", b"4"))
+# Union with | operator
+t_union = t1 | t2
 
-# Union - combines all items from both treaps
-t_union = t1.union(t2)
+# Intersection with & operator
+t_intersect = t1 & t2
 
-# Intersection - only items present in both treaps
-t_intersect = t1.intersect(t2)
-
-# Subtraction - items in t1 but not in t2
-t_diff = t1.subtract(t2)
+# Difference with - operator
+t_diff = t1 - t2
 ```
 
 ### Iteration
 
 ```python
-# Create iterator
-iter = t.iterator()
+t = treap((3, "three"), (1, "one"), (4, "four"), (2, "two"))
 
-# Iterate forward
-if iter.first():
-    while iter.valid():
-        item = iter.current()
-        print(f"Key: {item.key}, Value: {item.value}")
-        if not iter.next():
-            break
+# Iterate keys in sorted order
+for key in t:
+    print(key)  # 1, 2, 3, 4
 
-# Iterate backward
-if iter.last():
-    while iter.valid():
-        item = iter.current()
-        print(f"Key: {item.key}, Value: {item.value}")
-        if not iter.prev():
-            break
-
-# Seek to specific key or next greater
-target = Item(b"target_key")
-if iter.seek(target):
-    item = iter.current()
-    print(f"Found at or after target: {item.key}")
+# Get all keys/values/items
+keys = list(t.keys())     # [1, 2, 3, 4]
+values = list(t.values())  # ["one", "two", "three", "four"]
+items = list(t.items())    # [(1, "one"), (2, "two"), ...]
 ```
 
-### Visiting Items
+### Range Queries
 
 ```python
-# Visit all items >= pivot in ascending order
-def visitor(item):
-    print(f"Visiting: {item.key}")
-    return True  # Continue visiting
+t = Treap()
+for i in range(10):
+    t = t.set(i, str(i))
 
-pivot = Item(b"m")
-t.visit_ascend(pivot, visitor)
+# Get items in range [3, 6]
+for key, value in t.range(3, 6):
+    print(f"{key}: {value}")
+
+# Exclusive range [3, 6)
+for key, value in t.range(3, 6, inclusive=False):
+    print(f"{key}: {value}")
+```
+
+### Order Statistics
+
+```python
+# Get k-th smallest item (0-indexed)
+item = t.select(5)  # 6th smallest item
+
+# Get rank of key (number of items less than it)
+rank = t.rank(7)  # Number of items < 7
 ```
 
 ## Testing

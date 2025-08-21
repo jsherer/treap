@@ -4,10 +4,9 @@ Immutable Treap Data Structure
 Based on fast set operations on immutable treaps:
 http://www.cs.cmu.edu/~scandal/papers/treaps-spaa98.pdf
 
-Copyright (C) 2024 - Python implementation
-Original Go implementation:
 Copyright (C) 2012 Steve Yen
 Copyright (C) 2014 Jordan Sherer <jordan@widefido.com>
+Copyright (C) 2024 Jordan Sherer <jordan@widefido.com>
 """
 
 import random
