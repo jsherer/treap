@@ -14,7 +14,7 @@ import tracemalloc
 
 # Add parent directory to path to import treap
 sys.path.insert(0, '..')
-from treap import Treap, Item
+from treap import Treap, treap
 
 
 class BenchmarkSuite:
@@ -65,10 +65,10 @@ class BenchmarkSuite:
         
         # Benchmark treap
         gc.collect()
-        treap = Treap()
+        t = Treap()
         start = time.perf_counter()
         for key in keys:
-            treap = treap.upsert_random(Item(key, key))
+            t = t.set(key, key)
         treap_time = time.perf_counter() - start
         
         # Benchmark dict
@@ -94,10 +94,10 @@ class BenchmarkSuite:
         keys = self.generate_keys(n, "sequential")
         
         # Build structures
-        treap = Treap()
+        t = Treap()
         d = {}
         for key in keys:
-            treap = treap.upsert_random(Item(key, key))
+            t = t.set(key, key)
             d[key] = key
         
         # Generate lookup keys (mix of hits and misses)
@@ -112,7 +112,7 @@ class BenchmarkSuite:
         gc.collect()
         start = time.perf_counter()
         for key in lookup_keys:
-            _ = treap.get(Item(key))
+            _ = t.get(key)
         treap_time = time.perf_counter() - start
         
         # Benchmark dict lookups
@@ -137,10 +137,10 @@ class BenchmarkSuite:
         keys = self.generate_keys(n, "sequential")
         
         # Build structures
-        treap = Treap()
+        t = Treap()
         d = {}
         for key in keys:
-            treap = treap.upsert_random(Item(key, key))
+            t = t.set(key, key)
             d[key] = key
         
         # Delete half the keys
@@ -150,7 +150,7 @@ class BenchmarkSuite:
         gc.collect()
         start = time.perf_counter()
         for key in delete_keys:
-            treap = treap.delete(Item(key))
+            t = t.delete(key)
         treap_time = time.perf_counter() - start
         
         # Benchmark dict deletions
@@ -176,23 +176,19 @@ class BenchmarkSuite:
         keys = self.generate_keys(n, "random")
         
         # Build structures
-        treap = Treap()
+        t = Treap()
         d = {}
         for key in keys:
-            treap = treap.upsert_random(Item(key, key))
+            t = t.set(key, key)
             d[key] = key
         
         # Benchmark treap iteration (in-order)
         gc.collect()
         start = time.perf_counter()
         count = 0
-        iter = treap.iterator()
-        if iter.first():
-            while iter.valid():
-                _ = iter.current()
-                count += 1
-                if not iter.next():
-                    break
+        for key, value in t.items():
+            _ = (key, value)
+            count += 1
         treap_time = time.perf_counter() - start
         
         # Benchmark dict iteration (sorted)
@@ -219,28 +215,24 @@ class BenchmarkSuite:
         keys = self.generate_keys(n, "sequential")
         
         # Build structures
-        treap = Treap()
+        t = Treap()
         d = {}
         for key in keys:
-            treap = treap.upsert_random(Item(key, key))
+            t = t.set(key, key)
             d[key] = key
         
         # Define range
         start_idx = int(n * 0.4)
         end_idx = int(n * (0.4 + range_size))
-        pivot = keys[start_idx]
+        start_key = keys[start_idx]
+        end_key = keys[end_idx]
         
         # Benchmark treap range query
         gc.collect()
         start = time.perf_counter()
         count = 0
-        def visitor(item):
-            nonlocal count
-            if item.key <= keys[end_idx]:
-                count += 1
-                return True
-            return False
-        treap.visit_ascend(Item(pivot), visitor)
+        for key, value in t.range(start_key, end_key):
+            count += 1
         treap_time = time.perf_counter() - start
         
         # Benchmark dict range query (with sorted keys)
@@ -249,10 +241,10 @@ class BenchmarkSuite:
         count = 0
         sorted_keys = sorted(d.keys())
         for key in sorted_keys:
-            if key >= pivot and key <= keys[end_idx]:
+            if key >= start_key and key <= end_key:
                 _ = d[key]
                 count += 1
-            elif key > keys[end_idx]:
+            elif key > end_key:
                 break
         dict_time = time.perf_counter() - start
         
@@ -279,9 +271,9 @@ class BenchmarkSuite:
         treap_a = Treap()
         treap_b = Treap()
         for key in keys_a:
-            treap_a = treap_a.upsert_random(Item(key, key))
+            treap_a = treap_a.set(key, key)
         for key in keys_b:
-            treap_b = treap_b.upsert_random(Item(key, key))
+            treap_b = treap_b.set(key, key)
         
         # Build sets
         set_a = set(keys_a)
@@ -318,7 +310,7 @@ class BenchmarkSuite:
             # Treap subtract
             gc.collect()
             start = time.perf_counter()
-            result = treap_a.subtract(treap_b)
+            result = treap_a.difference(treap_b)
             treap_time = time.perf_counter() - start
             
             # Set difference
@@ -344,9 +336,9 @@ class BenchmarkSuite:
         # Measure treap memory
         gc.collect()
         tracemalloc.start()
-        treap = Treap()
+        t = Treap()
         for key in keys:
-            treap = treap.upsert_random(Item(key, key))
+            t = t.set(key, key)
         treap_snapshot = tracemalloc.take_snapshot()
         treap_memory = sum(stat.size for stat in treap_snapshot.statistics('lineno'))
         tracemalloc.stop()

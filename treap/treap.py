@@ -1,407 +1,458 @@
 """
-Immutable Treap Data Structure
+Pythonic Immutable Treap Data Structure
 
-Based on fast set operations on immutable treaps:
-http://www.cs.cmu.edu/~scandal/papers/treaps-spaa98.pdf
-
-Copyright (C) 2012 Steve Yen
-Copyright (C) 2014 Jordan Sherer <jordan@widefido.com>
-Copyright (C) 2024 Jordan Sherer <jordan@widefido.com>
+A clean, optimized implementation that balances performance with readability.
+Supports any comparable type as keys and provides a natural Python API.
 """
 
 import random
-from typing import Optional, Callable, Any, Tuple
+from typing import Optional, Tuple, TypeVar, Generic, Iterator, Generator
+
+K = TypeVar('K')
+V = TypeVar('V')
 
 
-class Item:
-    """Container for key-value pairs"""
+class Node(Generic[K, V]):
+    """Immutable treap node with size caching for O(1) len() operations"""
     
-    def __init__(self, key: bytes, value: Optional[bytes] = None):
+    __slots__ = ('key', 'value', 'priority', 'left', 'right', 'size')
+    
+    def __init__(self, key: K, value: V, priority: int,
+                 left: Optional['Node[K, V]'] = None,
+                 right: Optional['Node[K, V]'] = None):
         self.key = key
         self.value = value
-
-
-def default_comparator(a: Item, b: Item) -> int:
-    """
-    Default comparator for items using byte comparison.
-    Returns -1 if a < b, 0 if a == b, 1 if a > b
-    """
-    if a.key < b.key:
-        return -1
-    elif a.key > b.key:
-        return 1
-    else:
-        return 0
-
-
-class Node:
-    """Immutable treap node"""
-    
-    def __init__(self, item: Optional[Item] = None, priority: int = 0, 
-                 left: Optional['Node'] = None, right: Optional['Node'] = None):
-        self.item = item
         self.priority = priority
         self.left = left
         self.right = right
-    
-    def init(self, item: Item, priority: int, 
-             left: Optional['Node'] = None, right: Optional['Node'] = None) -> 'Node':
-        """Initialize node with values and return self for chaining"""
-        self.item = item
-        self.priority = priority
-        self.left = left
-        self.right = right
-        return self
+        # Cache size for O(1) length queries and efficient rank/select
+        self.size = 1 + (left.size if left else 0) + (right.size if right else 0)
 
 
-class NodeStack:
-    """Stack implementation for iterator traversal"""
+class Treap(Generic[K, V]):
+    """
+    A Pythonic immutable treap (tree + heap) data structure.
     
-    def __init__(self):
-        self.stack = []
-        self.size = 0
+    Features:
+    - Immutable: all operations return new treaps
+    - Supports any comparable type as keys
+    - O(log n) expected time for basic operations
+    - O(n) sorted iteration
+    - Efficient range queries and order statistics
     
-    def clear(self):
-        """Clear the stack"""
-        self.stack = []
-        self.size = 0
+    Examples:
+        >>> t = Treap()
+        >>> t = t.set("apple", 1).set("banana", 2).set("cherry", 3)
+        >>> t["banana"]
+        2
+        >>> "apple" in t
+        True
+        >>> len(t)
+        3
+        >>> list(t)  # Iterate keys in sorted order
+        ['apple', 'banana', 'cherry']
+    """
     
-    def push(self, node: Node):
-        """Push a node onto the stack"""
-        self.stack.append(node)
-        self.size += 1
+    __slots__ = ('_root',)
     
-    def pop(self) -> Optional[Node]:
-        """Pop a node from the stack"""
-        if self.size <= 0:
-            return None
-        node = self.stack.pop()
-        self.size -= 1
-        return node
+    def __init__(self, root: Optional[Node[K, V]] = None):
+        self._root = root
     
-    def peek(self) -> Optional[Node]:
-        """Peek at the top node without removing it"""
-        if self.size <= 0:
-            return None
-        return self.stack[-1]
-
-
-class Iterator:
-    """Iterator for treap traversal"""
+    # Factory methods
     
-    def __init__(self, treap: 'Treap'):
-        self.treap = treap
-        self.stack = NodeStack()
-        self.skips = NodeStack()
+    @classmethod
+    def from_dict(cls, d: dict[K, V]) -> 'Treap[K, V]':
+        """Create a treap from a dictionary"""
+        treap = cls()
+        for key, value in d.items():
+            treap = treap.set(key, value)
+        return treap
     
-    def first(self) -> bool:
-        """Seek to the first item in the treap"""
-        current = self.treap.root
-        self.stack.clear()
-        self.skips.clear()
-        
-        while current is not None:
-            self.stack.push(current)
-            current = current.left
-        
-        return self.stack.peek() is not None
+    @classmethod
+    def from_pairs(cls, pairs: list[tuple[K, V]]) -> 'Treap[K, V]':
+        """Create a treap from key-value pairs"""
+        treap = cls()
+        for key, value in pairs:
+            treap = treap.set(key, value)
+        return treap
     
-    def last(self) -> bool:
-        """Seek to the last item in the treap"""
-        current = self.treap.root
-        self.stack.clear()
-        self.skips.clear()
-        
-        while current is not None:
-            self.stack.push(current)
-            current = current.right
-        
-        return self.stack.peek() is not None
+    # Basic operations
     
-    def seek(self, target: Item) -> bool:
-        """Seek to the target item, or the next largest item if target doesn't exist"""
-        self.stack.clear()
-        self.skips.clear()
-        
-        current = self.treap.root
-        
-        while current is not None:
-            c = self.treap.compare(target, current.item)
-            if c < 0:
-                self.stack.push(current)
-                current = current.left
-            elif c > 0:
-                self.stack.push(current)
-                self.skips.push(current)
-                current = current.right
+    def __len__(self) -> int:
+        """Return number of items - O(1) with size caching"""
+        return self._root.size if self._root else 0
+    
+    def __bool__(self) -> bool:
+        """Check if treap is non-empty"""
+        return self._root is not None
+    
+    def __contains__(self, key: K) -> bool:
+        """Check if key exists - O(log n)"""
+        node = self._root
+        while node:
+            if key < node.key:
+                node = node.left
+            elif key > node.key:
+                node = node.right
             else:
-                self.stack.push(current)
                 return True
-        
-        # Pop nodes that are less than target to get "next greatest"
-        while self.skips.peek() is not None and self.stack.peek() is not None:
-            if self.skips.peek() != self.stack.peek():
-                break
-            self.skips.pop()
-            self.stack.pop()
-        
-        return self.stack.peek() is not None
+        return False
     
-    def prev(self) -> bool:
-        """Move to the previous item"""
-        node = self.stack.peek()
-        if node is None:
-            return False
-        
-        if node.left is None:
-            tn = self.stack.pop()
-            while True:
-                peek = self.stack.peek()
-                if peek is None or peek.left != tn:
-                    break
-                tn = self.stack.pop()
-        else:
-            tn = node.left
-            while tn is not None:
-                self.stack.push(tn)
-                tn = tn.right
-        
-        return self.stack.peek() is not None
-    
-    def next(self) -> bool:
-        """Move to the next item"""
-        node = self.stack.peek()
-        if node is None:
-            return False
-        
-        if node.right is None:
-            tn = self.stack.pop()
-            while True:
-                peek = self.stack.peek()
-                if peek is None or peek.right != tn:
-                    break
-                tn = self.stack.pop()
-        else:
-            tn = node.right
-            while tn is not None:
-                self.stack.push(tn)
-                tn = tn.left
-        
-        return self.stack.peek() is not None
-    
-    def valid(self) -> bool:
-        """Return whether the cursor is pointing to a valid location"""
-        return self.stack.peek() is not None
-    
-    def current(self) -> Optional[Item]:
-        """Return the current item, if one exists"""
-        current = self.stack.peek()
-        if current is None:
-            return None
-        return current.item
-
-
-class Treap:
-    """Immutable treap data structure"""
-    
-    def __init__(self, compare: Optional[Callable[[Item, Item], int]] = None,
-                 alloc: Optional[Callable[[], Node]] = None,
-                 root: Optional[Node] = None):
-        self.compare = compare or default_comparator
-        self.alloc = alloc or Node
-        self.root = root
-    
-    def get_root(self) -> Optional[Node]:
-        """Return the root node"""
-        return self.root
-    
-    def min(self) -> Optional[Item]:
-        """Return the smallest item from the treap"""
-        n = self.root
-        if n is None:
-            return None
-        
-        while n.left is not None:
-            n = n.left
-        return n.item
-    
-    def max(self) -> Optional[Item]:
-        """Return the largest item from the treap"""
-        n = self.root
-        if n is None:
-            return None
-        
-        while n.right is not None:
-            n = n.right
-        return n.item
-    
-    def get(self, target: Item) -> Optional[Item]:
-        """Get an item from the treap, if it exists"""
-        n = self.root
-        while n is not None:
-            c = self.compare(target, n.item)
-            if c < 0:
-                n = n.left
-            elif c > 0:
-                n = n.right
+    def __getitem__(self, key: K) -> V:
+        """Get value by key - O(log n)"""
+        node = self._root
+        while node:
+            if key < node.key:
+                node = node.left
+            elif key > node.key:
+                node = node.right
             else:
-                return n.item
+                return node.value
+        raise KeyError(key)
+    
+    def get(self, key: K, default: Optional[V] = None) -> Optional[V]:
+        """Get value with default - O(log n)"""
+        try:
+            return self[key]
+        except KeyError:
+            return default
+    
+    def set(self, key: K, value: V, priority: Optional[int] = None) -> 'Treap[K, V]':
+        """Set key-value pair, returning new treap - O(log n)"""
+        if priority is None:
+            priority = random.randint(0, 2**31 - 1)
+        
+        left, _, right = self._split(self._root, key)
+        new_node = Node(key, value, priority, left, right)
+        root = self._merge_node(left, new_node, right)
+        return Treap(root)
+    
+    def delete(self, key: K) -> 'Treap[K, V]':
+        """Delete key, returning new treap - O(log n)"""
+        left, _, right = self._split(self._root, key)
+        return Treap(self._join(left, right))
+    
+    # Min/Max operations
+    
+    def min_key(self) -> Optional[K]:
+        """Return minimum key - O(log n)"""
+        if not self._root:
+            return None
+        node = self._root
+        while node.left:
+            node = node.left
+        return node.key
+    
+    def max_key(self) -> Optional[K]:
+        """Return maximum key - O(log n)"""
+        if not self._root:
+            return None
+        node = self._root
+        while node.right:
+            node = node.right
+        return node.key
+    
+    def min_item(self) -> Optional[tuple[K, V]]:
+        """Return minimum key-value pair - O(log n)"""
+        if not self._root:
+            return None
+        node = self._root
+        while node.left:
+            node = node.left
+        return (node.key, node.value)
+    
+    def max_item(self) -> Optional[tuple[K, V]]:
+        """Return maximum key-value pair - O(log n)"""
+        if not self._root:
+            return None
+        node = self._root
+        while node.right:
+            node = node.right
+        return (node.key, node.value)
+    
+    # Iteration
+    
+    def keys(self) -> Generator[K, None, None]:
+        """Iterate over keys in sorted order - O(n)"""
+        def inorder(node: Optional[Node[K, V]]) -> Generator[K, None, None]:
+            if node:
+                yield from inorder(node.left)
+                yield node.key
+                yield from inorder(node.right)
+        return inorder(self._root)
+    
+    def values(self) -> Generator[V, None, None]:
+        """Iterate over values in key order - O(n)"""
+        def inorder(node: Optional[Node[K, V]]) -> Generator[V, None, None]:
+            if node:
+                yield from inorder(node.left)
+                yield node.value
+                yield from inorder(node.right)
+        return inorder(self._root)
+    
+    def items(self) -> Generator[tuple[K, V], None, None]:
+        """Iterate over items in sorted order - O(n)"""
+        def inorder(node: Optional[Node[K, V]]) -> Generator[tuple[K, V], None, None]:
+            if node:
+                yield from inorder(node.left)
+                yield (node.key, node.value)
+                yield from inorder(node.right)
+        return inorder(self._root)
+    
+    def __iter__(self) -> Iterator[K]:
+        """Default iteration over keys"""
+        return self.keys()
+    
+    # Range operations
+    
+    def range(self, start: Optional[K] = None, end: Optional[K] = None,
+              inclusive: bool = True) -> Generator[tuple[K, V], None, None]:
+        """
+        Iterate over items in range [start, end] or [start, end).
+        
+        Args:
+            start: Lower bound (None for unbounded)
+            end: Upper bound (None for unbounded)  
+            inclusive: Whether end is inclusive
+            
+        Yields:
+            Key-value pairs in the specified range
+        """
+        def range_iter(node: Optional[Node[K, V]]) -> Generator[tuple[K, V], None, None]:
+            if not node:
+                return
+            
+            # Traverse left if needed
+            if start is None or node.key > start:
+                yield from range_iter(node.left)
+            
+            # Check if current node is in range
+            if (start is None or node.key >= start) and \
+               (end is None or (node.key <= end if inclusive else node.key < end)):
+                yield (node.key, node.value)
+            
+            # Traverse right if needed
+            if end is None or node.key < end:
+                yield from range_iter(node.right)
+        
+        return range_iter(self._root)
+    
+    # Order statistics
+    
+    def select(self, k: int) -> Optional[tuple[K, V]]:
+        """
+        Return k-th smallest item (0-indexed) - O(log n).
+        Returns None if k is out of bounds.
+        """
+        if not self._root or k < 0 or k >= len(self):
+            return None
+        
+        node = self._root
+        while node:
+            left_size = node.left.size if node.left else 0
+            
+            if k < left_size:
+                node = node.left
+            elif k > left_size:
+                k -= left_size + 1
+                node = node.right
+            else:
+                return (node.key, node.value)
+        
         return None
     
-    def upsert(self, item: Item, priority: int) -> 'Treap':
-        """Insert or update an item with given priority, returning new treap"""
-        # Split the treap (ignoring existing item)
-        left, _, right = self._split(self.root, item)
-        
-        # Union the two treaps
-        r = self._union(left, right)
-        
-        # Then union the new node into the treap
-        r = self._union(r, self.alloc().init(item, priority, None, None))
-        
-        return Treap(self.compare, self.alloc, r)
-    
-    def upsert_random(self, item: Item) -> 'Treap':
-        """Upsert with a random priority"""
-        return self.upsert(item, random.randint(0, 2**31 - 1))
-    
-    def delete(self, target: Item) -> 'Treap':
-        """Delete an item from the treap if it exists"""
-        left, _, right = self._split(self.root, target)
-        return Treap(self.compare, self.alloc, self._join(left, right))
-    
-    def copy(self) -> 'Treap':
-        """Return a copy of the current treap"""
-        return Treap(self.compare, self.alloc, self.root)
-    
-    def union(self, other: 'Treap') -> 'Treap':
-        """Union two treaps to create a new treap"""
-        return Treap(self.compare, self.alloc, self._union(self.root, other.root))
-    
-    def intersect(self, other: 'Treap') -> 'Treap':
-        """Intersect two treaps to create a new treap"""
-        return Treap(self.compare, self.alloc, self._intersect(self.root, other.root))
-    
-    def subtract(self, other: 'Treap') -> 'Treap':
-        """Subtract two treaps to create a new treap"""
-        return Treap(self.compare, self.alloc, self._diff(self.root, other.root, True))
-    
-    def visit_ascend(self, pivot: Item, visitor: Callable[[Item], bool]):
-        """Visit items greater-than-or-equal to the pivot"""
-        self._visit_ascend(self.root, pivot, visitor)
-    
-    def _visit_ascend(self, n: Optional[Node], pivot: Item, 
-                      visitor: Callable[[Item], bool]) -> bool:
-        """Internal recursive visit implementation"""
-        if n is None:
-            return True
-        
-        if self.compare(pivot, n.item) <= 0:
-            if not self._visit_ascend(n.left, pivot, visitor):
-                return False
-            if not visitor(n.item):
-                return False
-        
-        return self._visit_ascend(n.right, pivot, visitor)
-    
-    def _split(self, n: Optional[Node], s: Item) -> Tuple[Optional[Node], Optional[Node], Optional[Node]]:
+    def rank(self, key: K) -> Optional[int]:
         """
-        Split a treap into two treaps based on split item s.
-        Returns (left, middle, right) where:
-        - left has items < s
-        - middle is the node with item s (or None)
-        - right has items > s
+        Return rank of key (number of keys less than it) - O(log n).
+        Returns None if key not found.
         """
-        if n is None:
+        rank = 0
+        node = self._root
+        
+        while node:
+            if key < node.key:
+                node = node.left
+            elif key > node.key:
+                rank += 1 + (node.left.size if node.left else 0)
+                node = node.right
+            else:
+                rank += node.left.size if node.left else 0
+                return rank
+        
+        return None
+    
+    # Set operations
+    
+    def union(self, other: 'Treap[K, V]') -> 'Treap[K, V]':
+        """Union of two treaps - O(m log(n/m + 1))"""
+        if not self._root:
+            return other
+        if not other._root:
+            return self
+        return Treap(self._union(self._root, other._root))
+    
+    def intersect(self, other: 'Treap[K, V]') -> 'Treap[K, V]':
+        """Intersection of two treaps - O(m log(n/m + 1))"""
+        return Treap(self._intersect(self._root, other._root))
+    
+    def difference(self, other: 'Treap[K, V]') -> 'Treap[K, V]':
+        """Difference (items in self but not other) - O(m log(n/m + 1))"""
+        return Treap(self._difference(self._root, other._root, True))
+    
+    # Operator overloads
+    
+    def __or__(self, other: 'Treap[K, V]') -> 'Treap[K, V]':
+        """Union using | operator"""
+        return self.union(other)
+    
+    def __and__(self, other: 'Treap[K, V]') -> 'Treap[K, V]':
+        """Intersection using & operator"""
+        return self.intersect(other)
+    
+    def __sub__(self, other: 'Treap[K, V]') -> 'Treap[K, V]':
+        """Difference using - operator"""
+        return self.difference(other)
+    
+    def __eq__(self, other: object) -> bool:
+        """Check equality"""
+        if isinstance(other, Treap):
+            return list(self.items()) == list(other.items())
+        elif isinstance(other, dict):
+            return dict(self.items()) == other
+        return False
+    
+    def __repr__(self) -> str:
+        """String representation"""
+        if not self:
+            return "Treap()"
+        items = list(self.items())
+        if len(items) > 10:
+            display = repr(items[:5])[:-1] + ", ..., " + repr(items[-2:])[1:]
+        else:
+            display = repr(items)
+        return f"Treap({display})"
+    
+    # Conversion methods
+    
+    def to_dict(self) -> dict[K, V]:
+        """Convert to dictionary"""
+        return dict(self.items())
+    
+    def copy(self) -> 'Treap[K, V]':
+        """Return a shallow copy"""
+        return Treap(self._root)
+    
+    # Internal methods (private)
+    
+    def _split(self, node: Optional[Node[K, V]], key: K) -> \
+            Tuple[Optional[Node[K, V]], Optional[Node[K, V]], Optional[Node[K, V]]]:
+        """Split treap at key into (left, middle, right)"""
+        if not node:
             return None, None, None
         
-        c = self.compare(n.item, s)
-        if c < 0:
-            left, middle, right = self._split(n.right, s)
-            return self.alloc().init(n.item, n.priority, n.left, left), middle, right
-        elif c > 0:
-            left, middle, right = self._split(n.left, s)
-            return left, middle, self.alloc().init(n.item, n.priority, right, n.right)
+        if node.key < key:
+            left, middle, right = self._split(node.right, key)
+            return Node(node.key, node.value, node.priority, node.left, left), middle, right
+        elif node.key > key:
+            left, middle, right = self._split(node.left, key)
+            return left, middle, Node(node.key, node.value, node.priority, right, node.right)
         else:
-            return n.left, n, n.right
+            return node.left, node, node.right
     
-    def _join(self, this: Optional[Node], that: Optional[Node]) -> Optional[Node]:
-        """Join two treaps assuming all items in 'this' are < items in 'that'"""
-        if this is None:
-            return that
-        if that is None:
-            return this
+    def _join(self, left: Optional[Node[K, V]], right: Optional[Node[K, V]]) -> Optional[Node[K, V]]:
+        """Join two treaps where all keys in left < all keys in right"""
+        if not left:
+            return right
+        if not right:
+            return left
         
-        if this.priority < that.priority:
-            return self.alloc().init(
-                this.item, this.priority,
-                this.left, self._join(this.right, that)
-            )
+        if left.priority > right.priority:
+            return Node(left.key, left.value, left.priority,
+                       left.left, self._join(left.right, right))
         else:
-            return self.alloc().init(
-                that.item, that.priority,
-                self._join(this, that.left), that.right
-            )
+            return Node(right.key, right.value, right.priority,
+                       self._join(left, right.left), right.right)
     
-    def _union(self, this: Optional[Node], that: Optional[Node]) -> Optional[Node]:
-        """Union two treaps into one rooted at the highest priority"""
-        if this is None:
-            return that
-        if that is None:
-            return this
-        
-        if this.priority < that.priority:
-            this, that = that, this
-        
-        left, _, right = self._split(that, this.item)
-        
-        return self.alloc().init(
-            this.item, this.priority,
-            self._union(this.left, left),
-            self._union(this.right, right)
-        )
+    def _merge_node(self, left: Optional[Node[K, V]], middle: Node[K, V],
+                    right: Optional[Node[K, V]]) -> Node[K, V]:
+        """Merge three parts where left < middle < right"""
+        if (not left or left.priority < middle.priority) and \
+           (not right or right.priority < middle.priority):
+            return Node(middle.key, middle.value, middle.priority, left, right)
+        elif not right or (left and left.priority > right.priority):
+            return Node(left.key, left.value, left.priority,
+                       left.left, self._merge_node(left.right, middle, right))
+        else:
+            return Node(right.key, right.value, right.priority,
+                       self._merge_node(left, middle, right.left), right.right)
     
-    def _intersect(self, this: Optional[Node], that: Optional[Node]) -> Optional[Node]:
-        """Intersect two treaps into one rooted at the highest priority"""
-        if this is None or that is None:
+    def _union(self, a: Optional[Node[K, V]], b: Optional[Node[K, V]]) -> Optional[Node[K, V]]:
+        """Union implementation"""
+        if not a:
+            return b
+        if not b:
+            return a
+        
+        if a.priority < b.priority:
+            a, b = b, a
+        
+        left, _, right = self._split(b, a.key)
+        return Node(a.key, a.value, a.priority,
+                   self._union(a.left, left),
+                   self._union(a.right, right))
+    
+    def _intersect(self, a: Optional[Node[K, V]], b: Optional[Node[K, V]]) -> Optional[Node[K, V]]:
+        """Intersection implementation"""
+        if not a or not b:
             return None
         
-        if this.priority < that.priority:
-            this, that = that, this
+        if a.priority < b.priority:
+            a, b = b, a
         
-        left, middle, right = self._split(that, this.item)
+        left, middle, right = self._split(b, a.key)
         
-        l = self._intersect(this.left, left)
-        r = self._intersect(this.right, right)
+        l = self._intersect(a.left, left)
+        r = self._intersect(a.right, right)
         
-        if middle is None:
-            return self._join(l, r)
-        else:
-            return self.alloc().init(this.item, this.priority, l, r)
-    
-    def _diff(self, this: Optional[Node], that: Optional[Node], subtract_that: bool) -> Optional[Node]:
-        """Subtract two treaps into one rooted at the highest priority"""
-        if this is None or that is None:
-            if subtract_that:
-                return this
-            else:
-                return that
-        
-        if this.priority < that.priority:
-            subtract_that = not subtract_that
-            this, that = that, this
-        
-        left, middle, right = self._split(that, this.item)
-        
-        l = self._diff(this.left, left, subtract_that)
-        r = self._diff(this.right, right, subtract_that)
-        
-        # Keep this if no dup and subtract that
-        if middle is None and subtract_that:
-            return self.alloc().init(this.item, this.priority, l, r)
+        if middle:
+            return Node(a.key, a.value, a.priority, l, r)
         else:
             return self._join(l, r)
     
-    def iterator(self) -> Iterator:
-        """Create a new iterator for this treap"""
-        return Iterator(self)
+    def _difference(self, a: Optional[Node[K, V]], b: Optional[Node[K, V]],
+                    subtract_b: bool) -> Optional[Node[K, V]]:
+        """Difference implementation"""
+        if not a or not b:
+            return a if subtract_b else b
+        
+        if a.priority < b.priority:
+            subtract_b = not subtract_b
+            a, b = b, a
+        
+        left, middle, right = self._split(b, a.key)
+        
+        l = self._difference(a.left, left, subtract_b)
+        r = self._difference(a.right, right, subtract_b)
+        
+        if not middle and subtract_b:
+            return Node(a.key, a.value, a.priority, l, r)
+        else:
+            return self._join(l, r)
+
+
+# Convenience function
+def treap(*pairs: tuple, **kwargs) -> Treap:
+    """
+    Create a treap from positional pairs and/or keyword arguments.
+    
+    Examples:
+        >>> t = treap((1, "a"), (2, "b"), (3, "c"))
+        >>> t = treap(x=10, y=20, z=30)
+        >>> t = treap(("a", 1), ("b", 2), x=24, y=25)
+    """
+    t = Treap()
+    for key, value in pairs:
+        t = t.set(key, value)
+    for key, value in kwargs.items():
+        t = t.set(key, value)
+    return t

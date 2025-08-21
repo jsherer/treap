@@ -1,20 +1,11 @@
 """
 Immutable Treap Data Structure Package
 
-This package provides both a Go-style API (for compatibility with the 
-reference implementation) and a Pythonic API for ease of use.
+A Pythonic implementation of the treap (tree + heap) data structure that combines
+the properties of a binary search tree and a heap for O(log n) expected operations.
 """
 
-# Original Go-style API (kept for reference/compatibility)
-from .treap import Treap as GoTreap, Item, Node as GoNode, NodeStack, Iterator, default_comparator
+from .treap import Treap, Node, treap
 
-# Pythonic API (recommended)
-from .pytreap import Treap, Node, treap
-
-__all__ = [
-    # Pythonic API (recommended)
-    'Treap', 'Node', 'treap',
-    # Go-style API (for compatibility)
-    'GoTreap', 'Item', 'GoNode', 'NodeStack', 'Iterator', 'default_comparator',
-]
+__all__ = ['Treap', 'Node', 'treap']
 __version__ = '1.0.0'

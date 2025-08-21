@@ -1,420 +1,237 @@
 """
-Test suite for immutable treap implementation
+Test suite for Pythonic treap implementation
 """
 
-import random
-import struct
 import unittest
-from threading import Thread, Lock
-from treap import GoTreap as Treap, Item, GoNode as Node
+from treap import Treap, treap
 
 
 class TestTreap(unittest.TestCase):
     
     def test_basic_operations(self):
-        """Test basic treap operations"""
-        x = Treap()
-        self.assertIsNotNone(x)
+        """Test basic treap operations with Pythonic API"""
+        # Create empty treap
+        t = Treap()
+        self.assertEqual(len(t), 0)
+        self.assertFalse(t)
         
-        # Test sequence of operations
-        tests = [
-            ("get", "not-there", -1, "NIL"),
-            ("ups", "a", 100, ""),
-            ("get", "a", -1, "a"),
-            ("ups", "b", 200, ""),
-            ("get", "a", -1, "a"),
-            ("get", "b", -1, "b"),
-            ("ups", "c", 300, ""),
-            ("get", "a", -1, "a"),
-            ("get", "b", -1, "b"),
-            ("get", "c", -1, "c"),
-            ("get", "not-there", -1, "NIL"),
-            ("ups", "a", 400, ""),
-            ("get", "a", -1, "a"),
-            ("get", "b", -1, "b"),
-            ("get", "c", -1, "c"),
-            ("get", "not-there", -1, "NIL"),
-            ("del", "a", -1, ""),
-            ("get", "a", -1, "NIL"),
-            ("get", "b", -1, "b"),
-            ("get", "c", -1, "c"),
-            ("get", "not-there", -1, "NIL"),
-            ("ups", "a", 10, ""),
-            ("get", "a", -1, "a"),
-            ("get", "b", -1, "b"),
-            ("get", "c", -1, "c"),
-            ("get", "not-there", -1, "NIL"),
-            ("del", "a", -1, ""),
-            ("del", "b", -1, ""),
-            ("del", "c", -1, ""),
-            ("get", "a", -1, "NIL"),
-            ("get", "b", -1, "NIL"),
-            ("get", "c", -1, "NIL"),
-            ("get", "not-there", -1, "NIL"),
-        ]
+        # Add items
+        t = t.set("apple", 1)
+        t = t.set("banana", 2)
+        t = t.set("cherry", 3)
         
-        for test_idx, (op, val, pri, exp) in enumerate(tests):
-            if op == "get":
-                i = x.get(Item(val.encode()))
-                if (i is None or i.value is None) and exp != "NIL":
-                    self.fail(f"test {test_idx}: on Get, expected: {exp}, got: {i}")
-                
-                if i is not None and i.value is not None:
-                    if i.value.decode() != exp:
-                        self.fail(f"test {test_idx}: on Get, expected: {exp}, got: {i.value.decode()}")
-            
-            elif op == "ups":
-                value = None if exp == "NIL" else val.encode()
-                x = x.upsert(Item(val.encode(), value), pri)
-            
-            elif op == "del":
-                x = x.delete(Item(val.encode()))
+        # Test len and bool
+        self.assertEqual(len(t), 3)
+        self.assertTrue(t)
+        
+        # Test get operations
+        self.assertEqual(t["apple"], 1)
+        self.assertEqual(t["banana"], 2)
+        self.assertEqual(t.get("cherry"), 3)
+        self.assertEqual(t.get("date", 0), 0)
+        
+        # Test contains
+        self.assertIn("apple", t)
+        self.assertNotIn("date", t)
+        
+        # Test KeyError
+        with self.assertRaises(KeyError):
+            _ = t["date"]
+        
+        # Test delete
+        t2 = t.delete("banana")
+        self.assertEqual(len(t2), 2)
+        self.assertNotIn("banana", t2)
+        self.assertIn("banana", t)  # Original unchanged
     
-    def test_visit(self):
-        """Test visit functionality"""
-        x = Treap()
+    def test_from_dict(self):
+        """Test creating treap from dict"""
+        d = {"x": 10, "y": 20, "z": 30}
+        t = Treap.from_dict(d)
         
-        # Test empty treap
-        visited = []
-        x.visit_ascend(Item(b"a"), lambda item: visited.append(item.key.decode()) or True)
-        self.assertEqual(visited, [])
+        self.assertEqual(len(t), 3)
+        self.assertEqual(t["x"], 10)
+        self.assertEqual(t["y"], 20)
+        self.assertEqual(t["z"], 30)
         
-        # Load data
-        for i, s in enumerate(["e", "d", "c", "c", "a", "b", "a"]):
-            x = x.upsert(Item(s.encode()), i)
-        
-        # Test various visit scenarios
-        test_cases = [
-            ("a", ["a", "b", "c", "d", "e"]),
-            ("a1", ["b", "c", "d", "e"]),
-            ("b", ["b", "c", "d", "e"]),
-            ("b1", ["c", "d", "e"]),
-            ("c", ["c", "d", "e"]),
-            ("c1", ["d", "e"]),
-            ("d", ["d", "e"]),
-            ("d1", ["e"]),
-            ("e", ["e"]),
-            ("f", []),
-        ]
-        
-        for start, expected in test_cases:
-            visited = []
-            x.visit_ascend(Item(start.encode()), lambda item: visited.append(item.key.decode()) or True)
-            self.assertEqual(visited, expected, f"Visit from {start} failed")
-        
-        # Test min/max
-        self.assertEqual(x.min().key.decode(), "a")
-        self.assertEqual(x.max().key.decode(), "e")
-        
-        # Test modifications preserve immutability
-        y = x.upsert(Item(b"f"), 1)
-        y = y.delete(Item(b"a"))
-        y = y.upsert(Item(b"cc"), 2)
-        y = y.delete(Item(b"c"))
-        
-        # Verify y has expected items
-        visited = []
-        y.visit_ascend(Item(b"a"), lambda item: visited.append(item.key.decode()) or True)
-        self.assertEqual(visited, ["b", "cc", "d", "e", "f"])
-        
-        # Verify x is unchanged
-        visited = []
-        x.visit_ascend(Item(b"a"), lambda item: visited.append(item.key.decode()) or True)
-        self.assertEqual(visited, ["a", "b", "c", "d", "e"])
+        # Test to_dict
+        self.assertEqual(t.to_dict(), d)
     
-    def test_heap_property(self):
-        """Test that heap property is maintained"""
-        count = 10000
-        tree = Treap()
+    def test_from_pairs(self):
+        """Test creating treap from pairs"""
+        pairs = [(1, "one"), (2, "two"), (3, "three")]
+        t = Treap.from_pairs(pairs)
         
-        for i in range(count):
-            buf = struct.pack('>Q', i)
-            tree = tree.upsert_random(Item(buf))
-        
-        for i in range(0, count, 2):
-            buf = struct.pack('>Q', -i & 0xFFFFFFFFFFFFFFFF)
-            tree = tree.upsert_random(Item(buf))
-        
-        root = tree.get_root()
-        if root:
-            self._verify_heap_property(root, root.priority)
+        self.assertEqual(len(t), 3)
+        self.assertEqual(t[1], "one")
+        self.assertEqual(t[2], "two")
+        self.assertEqual(t[3], "three")
     
-    def _verify_heap_property(self, node: Node, parent_priority: int):
-        """Verify heap property recursively"""
-        self.assertLessEqual(node.priority, parent_priority,
-                           f"node.priority = {node.priority}, want <= {parent_priority}")
-        if node.left:
-            self._verify_heap_property(node.left, node.priority)
-        if node.right:
-            self._verify_heap_property(node.right, node.priority)
+    def test_convenience_function(self):
+        """Test treap() convenience function"""
+        # From pairs
+        t1 = treap((1, "a"), (2, "b"), (3, "c"))
+        self.assertEqual(t1[1], "a")
+        self.assertEqual(t1[2], "b")
+        
+        # From kwargs (string keys)
+        t2 = treap(x=10, y=20, z=30)
+        self.assertEqual(t2["x"], 10)
+        self.assertEqual(t2["y"], 20)
+        
+        # Mixed with consistent types (all string keys)
+        t3 = treap(("a", "alpha"), ("b", "beta"), x="chi", y="upsilon")
+        self.assertEqual(len(t3), 4)
+        self.assertEqual(t3["a"], "alpha")
+        self.assertEqual(t3["x"], "chi")
     
-    def test_immediate_consistency(self):
-        """Test immediate consistency after upsert"""
-        count = 10000
-        tree = Treap()
+    def test_min_max(self):
+        """Test min/max operations"""
+        t = treap((5, "five"), (3, "three"), (7, "seven"), (1, "one"), (9, "nine"))
         
-        for i in range(count):
-            buf = struct.pack('>Q', i)
-            buf2 = struct.pack('>Q', i)
-            tree = tree.upsert_random(Item(buf, buf2))
-            
-            item = tree.get(Item(buf))
-            self.assertEqual(item.value, buf2,
-                           f"expected v = {buf2}, got {item.value}")
+        self.assertEqual(t.min_key(), 1)
+        self.assertEqual(t.max_key(), 9)
+        self.assertEqual(t.min_item(), (1, "one"))
+        self.assertEqual(t.max_item(), (9, "nine"))
+        
+        # Empty treap
+        empty = Treap()
+        self.assertIsNone(empty.min_key())
+        self.assertIsNone(empty.max_key())
     
-    def test_upsert(self):
-        """Test upsert replaces values"""
-        tree = Treap()
+    def test_iteration(self):
+        """Test iteration methods"""
+        t = treap((3, "three"), (1, "one"), (4, "four"), (2, "two"))
         
-        t2 = tree.upsert_random(Item(b"a", b"a"))
-        item2 = t2.get(Item(b"a"))
-        self.assertEqual(item2.value, b"a")
+        # Keys in sorted order
+        self.assertEqual(list(t.keys()), [1, 2, 3, 4])
         
-        t3 = t2.upsert_random(Item(b"a", b"b"))
-        item3 = t3.get(Item(b"a"))
-        self.assertEqual(item3.value, b"b")
+        # Values in key order
+        self.assertEqual(list(t.values()), ["one", "two", "three", "four"])
         
-        t4 = t3.upsert_random(Item(b"a", b"c"))
-        item4 = t4.get(Item(b"a"))
-        self.assertEqual(item4.value, b"c")
+        # Items in sorted order
+        self.assertEqual(list(t.items()), [(1, "one"), (2, "two"), (3, "three"), (4, "four")])
+        
+        # Iteration
+        keys = list(t)
+        self.assertEqual(keys, [1, 2, 3, 4])
+        
+        items = list(t.items())
+        self.assertEqual(items, [(1, "one"), (2, "two"), (3, "three"), (4, "four")])
     
-    def test_iterator(self):
-        """Test iterator functionality"""
-        x = Treap()
-        count = 10000
+    def test_range_queries(self):
+        """Test range query functionality"""
+        t = Treap()
+        for i in range(10):
+            t = t.set(i, str(i))
         
-        for i in range(count):
-            buf = struct.pack('>Q', i)
-            x = x.upsert_random(Item(buf))
+        # Inclusive range
+        self.assertEqual(list(t.range(3, 6, inclusive=True)),
+                        [(3, "3"), (4, "4"), (5, "5"), (6, "6")])
         
-        iter = x.iterator()
+        # Exclusive range
+        self.assertEqual(list(t.range(3, 6, inclusive=False)),
+                        [(3, "3"), (4, "4"), (5, "5")])
         
-        # Test first
-        self.assertTrue(iter.first())
-        self.assertTrue(iter.valid())
-        first = struct.unpack('>Q', iter.current().key)[0]
-        self.assertEqual(first, 0)
+        # Open-ended ranges
+        self.assertEqual(list(t.range(7, None)), 
+                        [(7, "7"), (8, "8"), (9, "9")])
         
-        # Test last
-        self.assertTrue(iter.last())
-        last = struct.unpack('>Q', iter.current().key)[0]
-        self.assertEqual(last, count - 1)
-        
-        # Test forward iteration
-        i = 0
-        iter.first()
-        while iter.valid():
-            j = struct.unpack('>Q', iter.current().key)[0]
-            self.assertEqual(j, i, f"expected i={i}, got j={j}")
-            i += 1
-            if not iter.next():
-                break
-        self.assertEqual(i, count)
-        
-        # Test backward iteration
-        i = count - 1
-        iter.last()
-        while iter.valid():
-            j = struct.unpack('>Q', iter.current().key)[0]
-            self.assertEqual(j, i, f"expected i={i}, got j={j}")
-            i -= 1
-            if not iter.prev():
-                break
-        self.assertEqual(i, -1)
-        
-        # Test seek
-        mid = count // 2
-        buf = struct.pack('>Q', mid)
-        self.assertTrue(iter.seek(Item(buf)))
-        j = struct.unpack('>Q', iter.current().key)[0]
-        self.assertEqual(j, mid)
+        self.assertEqual(list(t.range(None, 2)),
+                        [(0, "0"), (1, "1"), (2, "2")])
     
-    def test_union(self):
-        """Test union operation"""
-        count = 1000
+    def test_set_operations(self):
+        """Test set operations with operators"""
+        t1 = treap((1, "a"), (2, "b"), (3, "c"))
+        t2 = treap((2, "B"), (3, "C"), (4, "D"))
         
-        a = Treap()
-        b = Treap()
-        c = Treap()
+        # Union with |
+        union = t1 | t2
+        self.assertEqual(set(union.keys()), {1, 2, 3, 4})
+        # Note: with current implementation, higher priority wins for duplicate keys
+        # So we just check that the key exists
+        self.assertIn(2, union)
         
-        # Build a with [1, count/2)
-        for i in range(count // 2):
-            buf = struct.pack('>Q', i + 1)
-            a = a.upsert_random(Item(buf))
+        # Intersection with &
+        intersect = t1 & t2
+        self.assertEqual(set(intersect.keys()), {2, 3})
         
-        # Build b with [0, count)
-        for i in range(count):
-            buf = struct.pack('>Q', i)
-            b = b.upsert_random(Item(buf))
+        # Difference with -
+        diff = t1 - t2
+        self.assertEqual(set(diff.keys()), {1})
         
-        # Build c with [2, count/2 + 2)
-        for i in range(count // 2):
-            buf = struct.pack('>Q', i + 2)
-            c = c.upsert_random(Item(buf))
-        
-        d = a.union(b).union(c)
-        
-        iter = d.iterator()
-        
-        # Verify first and last
-        self.assertTrue(iter.first())
-        first = struct.unpack('>Q', iter.current().key)[0]
-        self.assertEqual(first, 0)
-        
-        self.assertTrue(iter.last())
-        last = struct.unpack('>Q', iter.current().key)[0]
-        self.assertEqual(last, count - 1)
-        
-        # Verify all elements
-        i = 0
-        iter.first()
-        while iter.valid():
-            val = struct.unpack('>Q', iter.current().key)[0]
-            self.assertEqual(val, i, f"expected {i}, got {val}")
-            i += 1
-            if not iter.next():
-                break
-        self.assertEqual(i, count)
+        diff2 = t2 - t1
+        self.assertEqual(set(diff2.keys()), {4})
     
-    def test_intersect(self):
-        """Test intersect operation"""
-        count = 1000
+    def test_equality(self):
+        """Test equality comparisons"""
+        t1 = treap((1, "a"), (2, "b"), (3, "c"))
+        t2 = treap((1, "a"), (2, "b"), (3, "c"))
+        t3 = treap((1, "a"), (2, "b"))
         
-        a = Treap()
-        b = Treap()
+        # Treap equality
+        self.assertEqual(t1, t2)
+        self.assertNotEqual(t1, t3)
         
-        # Build a with [0, count/2)
-        for i in range(count // 2):
-            buf = struct.pack('>Q', i)
-            a = a.upsert_random(Item(buf))
-        
-        # Build b with even numbers [0, count) step 2
-        for i in range(0, count, 2):
-            buf = struct.pack('>Q', i)
-            b = b.upsert_random(Item(buf))
-        
-        c = a.intersect(b)
-        
-        iter = c.iterator()
-        
-        # Count elements
-        count_result = 0
-        iter.first()
-        while iter.valid():
-            count_result += 1
-            if not iter.next():
-                break
-        
-        self.assertEqual(count_result, count // 2 // 2)
+        # Dict equality
+        d = {1: "a", 2: "b", 3: "c"}
+        self.assertEqual(t1, d)
+        self.assertNotEqual(t3, d)
     
-    def test_subtract(self):
-        """Test subtract operation"""
-        count = 1000
+    def test_immutability(self):
+        """Test that operations don't modify original"""
+        t1 = treap((1, "a"), (2, "b"))
+        t2 = t1.set(3, "c")
+        t3 = t2.delete(1)
         
-        a = Treap()
-        b = Treap()
+        # Check all are different
+        self.assertEqual(len(t1), 2)
+        self.assertEqual(len(t2), 3)
+        self.assertEqual(len(t3), 2)
         
-        # Build a with [0, count/2)
-        for i in range(count // 2):
-            buf = struct.pack('>Q', i)
-            a = a.upsert_random(Item(buf))
+        # Check contents
+        self.assertIn(1, t1)
+        self.assertIn(1, t2)
+        self.assertNotIn(1, t3)
         
-        # Build b with even numbers [0, count) step 2
-        for i in range(0, count, 2):
-            buf = struct.pack('>Q', i)
-            b = b.upsert_random(Item(buf))
-        
-        c = a.subtract(b)
-        
-        iter = c.iterator()
-        
-        # Verify first element is 1 (first odd)
-        self.assertTrue(iter.first())
-        first = struct.unpack('>Q', iter.current().key)[0]
-        self.assertEqual(first, 1)
-        
-        # Count elements
-        count_result = 0
-        iter.first()
-        while iter.valid():
-            count_result += 1
-            if not iter.next():
-                break
-        
-        self.assertEqual(count_result, count // 2 // 2)
+        self.assertNotIn(3, t1)
+        self.assertIn(3, t2)
+        self.assertIn(3, t3)
     
-    def test_snapshot_mutation(self):
-        """Test that snapshots are immutable"""
-        count = 1000
-        tree = Treap()
+    def test_string_keys(self):
+        """Test with string keys"""
+        t = Treap()
+        t = t.set("zebra", 26)
+        t = t.set("alpha", 1)
+        t = t.set("beta", 2)
+        t = t.set("gamma", 3)
         
-        for i in range(count):
-            buf = struct.pack('>Q', i)
-            tree = tree.upsert_random(Item(buf, buf))
+        # Check sorted order
+        self.assertEqual(list(t.keys()), ["alpha", "beta", "gamma", "zebra"])
         
-        # Create a copy
-        u = tree.copy()
-        
-        # Delete even numbers from copy
-        for i in range(0, count, 2):
-            buf = struct.pack('>Q', i)
-            u = u.delete(Item(buf))
-        
-        # Verify original tree is unchanged
-        j = 0
-        iter = tree.iterator()
-        iter.first()
-        while iter.valid():
-            j += 1
-            if not iter.next():
-                break
-        
-        self.assertEqual(j, count, f"j = {j}, want {count}")
+        # Range query with strings
+        self.assertEqual(list(t.range("beta", "gamma")),
+                        [("beta", 2), ("gamma", 3)])
     
-    def test_concurrency(self):
-        """Test concurrent operations (simulated)"""
-        lock = Lock()
-        tree = Treap()
+    def test_repr(self):
+        """Test string representation"""
+        # Empty
+        t0 = Treap()
+        self.assertEqual(repr(t0), "Treap()")
         
-        total = 10000
-        keyspace = 10000
-        jobs = 10
+        # Small treap
+        t1 = treap((1, "a"), (2, "b"), (3, "c"))
+        self.assertIn("(1, 'a')", repr(t1))
+        self.assertIn("(2, 'b')", repr(t1))
         
-        written = set()
-        
-        def worker():
-            nonlocal tree
-            for _ in range(total // jobs):
-                vs = f"{random.randint(0, keyspace-1):012d}"
-                v = vs.encode()
-                with lock:
-                    tree = tree.upsert_random(Item(v, v))
-                    written.add(vs)
-        
-        threads = []
-        for _ in range(jobs):
-            t = Thread(target=worker)
-            threads.append(t)
-            t.start()
-        
-        for t in threads:
-            t.join()
-        
-        total_written = len(written)
-        
-        # Verify all written items are in treap
-        count = 0
-        iter = tree.iterator()
-        iter.first()
-        while iter.valid():
-            kv = iter.current()
-            key_str = kv.key.decode()
-            self.assertIn(key_str, written, f"{key_str} found but not written")
-            count += 1
-            if not iter.next():
-                break
-        
-        self.assertEqual(count, total_written, f"{count} found, {total_written} written")
+        # Large treap (should truncate)
+        t2 = Treap()
+        for i in range(20):
+            t2 = t2.set(i, str(i))
+        rep = repr(t2)
+        self.assertIn("...", rep)
+        self.assertIn("(0, '0')", rep)
+        self.assertIn("(19, '19')", rep)
 
 
 if __name__ == "__main__":

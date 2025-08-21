@@ -7,8 +7,6 @@ help:
 	@echo "Available targets:"
 	@echo "  install        - Install dependencies"
 	@echo "  test           - Run all tests"
-	@echo "  test-pythonic  - Run Pythonic API tests only"
-	@echo "  test-go        - Run Go-style API tests only"
 	@echo "  benchmark      - Run performance benchmarks"
 	@echo "  benchmark-small - Run benchmarks with small datasets"
 	@echo "  benchmark-large - Run benchmarks with large datasets"
@@ -22,12 +20,6 @@ install:
 
 test:
 	$(PYTHON) -m pytest treap/__tests__/ -v
-
-test-pythonic:
-	$(PYTHON) -m pytest treap/__tests__/test_pytreap.py -v
-
-test-go:
-	$(PYTHON) -m pytest treap/__tests__/test_treap.py -v
 
 benchmark:
 	cd tools && ../$(PYTHON) benchmark.py
